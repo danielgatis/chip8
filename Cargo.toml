@@ -4,5 +4,5 @@ version = "0.1.0"
 edition = "2018"
 
 [dependencies]
-rand = "0.8.0"
+rand = "0.9.3"
 termion = "1.5.6"

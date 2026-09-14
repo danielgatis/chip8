@@ -177,37 +177,35 @@ fn main() {
                 pc += 2;
             }
             (0x08, _, _, 0x04) => {
+                // VF goes in last so the flag survives when x is 0xf
                 let result = rv[x as usize] as u16 + rv[y as usize] as u16;
-                rv[0x0f] = if result > 0xff { 1 } else { 0 };
                 rv[x as usize] = result as u8;
+                rv[0x0f] = if result > 0xff { 1 } else { 0 };
                 pc += 2;
             }
             (0x08, _, _, 0x05) => {
-                rv[0x0f] = if rv[x as usize] > rv[y as usize] {
-                    1
-                } else {
-                    0
-                };
+                // no borrow, which includes equal values, gives 1
+                let flag = if rv[x as usize] >= rv[y as usize] { 1 } else { 0 };
                 rv[x as usize] = rv[x as usize].wrapping_sub(rv[y as usize]);
+                rv[0x0f] = flag;
                 pc += 2;
             }
             (0x08, _, _, 0x06) => {
-                rv[0x0f] = rv[x as usize] & 1;
+                let flag = rv[x as usize] & 1;
                 rv[x as usize] >>= 1;
+                rv[0x0f] = flag;
                 pc += 2;
             }
             (0x08, _, _, 0x07) => {
-                rv[0x0f] = if rv[y as usize] > rv[x as usize] {
-                    1
-                } else {
-                    0
-                };
+                let flag = if rv[y as usize] >= rv[x as usize] { 1 } else { 0 };
                 rv[x as usize] = rv[y as usize].wrapping_sub(rv[x as usize]);
+                rv[0x0f] = flag;
                 pc += 2;
             }
             (0x08, _, _, 0x0e) => {
-                rv[0x0f] = (rv[x as usize] & 0x80) >> 7;
+                let flag = (rv[x as usize] & 0x80) >> 7;
                 rv[x as usize] <<= 1;
+                rv[0x0f] = flag;
                 pc += 2;
             }
             (0x09, _, _, 0x00) => {
@@ -231,12 +229,13 @@ fn main() {
             (0x0d, _, _, _) => {
                 rv[0x0f] = 0;
                 for byte in 0..n {
-                    let y = (rv[y as usize] + byte) % 32;
+                    let y = (rv[y as usize] as usize + byte as usize) % 32;
                     for bit in 0..8 {
-                        let x = (rv[x as usize] + bit) % 64;
+                        let x = (rv[x as usize] as usize + bit as usize) % 64;
                         let color = ram[(ri + byte as u16) as usize] >> (7 - bit) & 1;
-                        vram[y as usize][x as usize] ^= color;
-                        rv[0x0f] |= color & vram[y as usize][x as usize];
+                        // a collision is a lit pixel being drawn over, so test before the xor
+                        rv[0x0f] |= color & vram[y][x];
+                        vram[y][x] ^= color;
                     }
                 }
                 frame_ready = true;
@@ -305,15 +304,16 @@ fn main() {
             }
         }
 
-        if delay_timer > 0 {
-            delay_timer -= 1;
-        }
-
-        if sound_timer > 0 {
-            sound_timer -= 1;
-        }
-
         if c % 8 == 0 {
+            // the timers count down at 60 Hz, one eighth of the 480 Hz instruction rate
+            if delay_timer > 0 {
+                delay_timer -= 1;
+            }
+
+            if sound_timer > 0 {
+                sound_timer -= 1;
+            }
+
             if sound_timer > 0 {
                 write!(stdout, "\x07").unwrap();
             }
